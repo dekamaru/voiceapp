@@ -1,4 +1,4 @@
-#![windows_subsystem = "windows"] // Hide terminal window on Windows.
+//#![windows_subsystem = "windows"] // Hide terminal window on Windows.
 
 use iced::theme::Palette;
 use iced::Theme::Dark;

@@ -23,7 +23,7 @@ impl AudioManagerState {
 impl State for AudioManagerState {
     fn init(&mut self) -> Task<Message> {
         if let Err(e) = self.audio_manager.init_notification_player() {
-            error!("Failed to init audio manager: {}", e);
+            error!("Failed to init notification player: {}", e);
         }
         
         Task::none()

@@ -92,8 +92,6 @@ impl InputOutputManager {
         receive_rx: Receiver<Packet>,
         output_decoders: Arc<DashMap<u64, (u32, Arc<Decoder>)>>,
     ) {
-        info!("Voice packet processor started");
-
         loop {
             match receive_rx.recv().await {
                 Ok(packet) => {

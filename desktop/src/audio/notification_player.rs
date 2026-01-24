@@ -135,7 +135,8 @@ impl NotificationPlayer {
     fn resample_audio(input: &[f32], from_rate: usize, to_rate: usize) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
         // Use FftFixedInOut for variable-length input
         let chunk_size = 1024;  // Process in 1024-sample chunks
-        let mut resampler = FftFixedInOut::<f32>::new(from_rate, to_rate, chunk_size, 2)?;
+        let channels_count = 1; // input files are always mono
+        let mut resampler = FftFixedInOut::<f32>::new(from_rate, to_rate, chunk_size, channels_count)?;
 
         let mut output = Vec::new();
         let mut pos = 0;
