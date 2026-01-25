@@ -33,6 +33,13 @@ impl State for AudioManagerState {
             Message::VoiceCommandResult(VoiceCommandResult::Connect(Ok((user_id, _, _)))) => {
                 self.user_id = user_id
             },
+            Message::ServerEventReceived(ClientEvent::ParticipantsList { participants, .. }) => {
+                for participant in participants {
+                    if participant.in_voice {
+                        self.users_in_voice.insert(participant.user_id);
+                    }
+                }
+            },
             Message::VoiceCommandResult(VoiceCommandResult::JoinVoiceChannel(Ok(()))) => {
                 self.audio_manager.play_notification("join_voice");
 
