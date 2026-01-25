@@ -1,13 +1,18 @@
 use neteq::{AudioPacket, NetEq, NetEqConfig, RtpHeader};
+use neteq::codec::OpusDecoder;
 use std::sync::Mutex;
 use crate::error::SdkError;
-use crate::voice::opus_consts::{OPUS_CHANNELS, OPUS_DECODER_PACKET_ID, OPUS_FRAME_SIZE, OPUS_SAMPLE_RATE, OPUS_FRAME_LENGTH_MS};
+use crate::voice::opus_consts::{OPUS_CHANNELS, OPUS_DECODER_PACKET_ID, OPUS_SAMPLE_RATE, OPUS_FRAME_LENGTH_MS};
 pub(crate) use crate::voice::models::VoiceData;
-use crate::voice::neteq::opus_resampling_decoder::OpusResamplingDecoder;
+use crate::voice::resampler::AudioResampler;
+
+/// NetEq outputs 10ms frames (480 samples at 48kHz)
+const NETEQ_OUTPUT_FRAME_SIZE: u32 = OPUS_SAMPLE_RATE / 1000 * 10;
 
 /// Opus audio decoder with jitter buffer
 pub struct Decoder {
     neteq: Mutex<NetEq>,
+    resampler: Mutex<Option<AudioResampler>>,
 }
 
 impl Decoder {
@@ -22,16 +27,21 @@ impl Decoder {
         let mut neteq = NetEq::new(neteq_config)
             .map_err(|e| SdkError::DecoderError(e.to_string()))?;
 
-        let decoder = OpusResamplingDecoder::new(
-            OPUS_SAMPLE_RATE,
-            target_sample_rate,
-            OPUS_CHANNELS,
-            OPUS_FRAME_SIZE
-        ).map_err(|e| SdkError::DecoderError(e.to_string()))?;
+        let opus_decoder = OpusDecoder::new(OPUS_SAMPLE_RATE, OPUS_CHANNELS)
+            .map_err(|e| SdkError::DecoderError(e.to_string()))?;
 
-        neteq.register_decoder(OPUS_DECODER_PACKET_ID, Box::new(decoder));
+        neteq.register_decoder(OPUS_DECODER_PACKET_ID, Box::new(opus_decoder));
 
-        Ok(Decoder { neteq: Mutex::new(neteq) })
+        let resampler = if target_sample_rate != OPUS_SAMPLE_RATE {
+            Some(AudioResampler::new(OPUS_SAMPLE_RATE, target_sample_rate, NETEQ_OUTPUT_FRAME_SIZE)?)
+        } else {
+            None
+        };
+
+        Ok(Decoder {
+            neteq: Mutex::new(neteq),
+            resampler: Mutex::new(resampler),
+        })
     }
 
     pub(crate) fn consume_voice_data(&self, packet: VoiceData) -> Result<(), SdkError> {
@@ -45,10 +55,17 @@ impl Decoder {
     pub fn get_decoded_audio(&self) -> Result<Vec<f32>, SdkError> {
         let mut neteq = self.neteq.lock().map_err(|_| SdkError::LockError)?;
 
-        neteq
+        let samples = neteq
             .get_audio()
             .map(|frame| frame.samples)
-            .map_err(|e| SdkError::DecoderError(e.to_string()))
+            .map_err(|e| SdkError::DecoderError(e.to_string()))?;
+
+        // Apply resampling if needed (when target sample rate differs from 48kHz)
+        let mut resampler = self.resampler.lock().map_err(|_| SdkError::LockError)?;
+        match resampler.as_mut() {
+            Some(resampler) => resampler.resample(samples),
+            None => Ok(samples),
+        }
     }
 
     fn create_neteq_packet(&self, packet: VoiceData) -> AudioPacket {
