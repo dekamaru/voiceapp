@@ -3,7 +3,7 @@ use iced::Task;
 use tracing::{error, info};
 use voiceapp_sdk::ClientEvent;
 use crate::application::Message;
-use crate::audio::AudioManager;
+use crate::audio::{default_input_device_id, default_output_device_id, AudioManager};
 use crate::view::settings::SettingsPageMessage;
 use crate::state::State;
 use crate::state::voice_client::VoiceCommandResult;
@@ -22,12 +22,42 @@ impl AudioManagerState {
 
 impl State for AudioManagerState {
     fn init(&mut self) -> Task<Message> {
-        if let Err(e) = self.audio_manager.init_notification_player() {
-            error!("Failed to init notification player: {}", e);
-        }
+        let input_device_task = if let Err(e) = self.audio_manager.test_input_device() {
+            error!("Input device test failed: {}, falling back to default input device", e);
+
+            match default_input_device_id() {
+                Ok(id) => {
+                    Task::done(Message::SettingsPage(SettingsPageMessage::SelectInputDevice(id)))
+                }
+                Err(e) => {
+                    // TODO: quite critical error, should panic with dialog message and exit
+                    error!("Fallback to default input device failed: {}", e);
+                    Task::none()
+                }
+            }
+        } else {
+            Task::none()
+        };
+
+        let output_device_task = if let Err(e) = self.audio_manager.init_notification_player() {
+            error!("Failed to init notification player: {}, falling back to default output device", e);
+            match default_output_device_id() {
+                Ok(id) => {
+                    Task::done(Message::SettingsPage(SettingsPageMessage::SelectOutputDevice(id)))
+                }
+                Err(e) => {
+                    // TODO: quite critical error, should panic with dialog message and exit
+                    error!("Fallback to default output device failed: {}", e);
+                    Task::none()
+                }
+            }
+        } else {
+            Task::none()
+        };
         
-        Task::none()
+        Task::batch([input_device_task, output_device_task])
     }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::VoiceCommandResult(VoiceCommandResult::Connect(Ok((user_id, _, _)))) => {
@@ -85,8 +115,9 @@ impl State for AudioManagerState {
             Message::SettingsPage(SettingsPageMessage::SelectInputDevice(device_id)) => {
                 if self.users_in_voice.contains(&self.user_id) {
                     self.audio_manager.stop_recording();
-                    // TODO: error handling
-                    let _ = self.audio_manager.start_recording();
+                    if let Err(e) = self.audio_manager.start_recording() {
+                        error!("Failed to switch input device while in voice: {}", e);
+                    }
                 }
 
                 info!("Selected input device: {}", device_id);

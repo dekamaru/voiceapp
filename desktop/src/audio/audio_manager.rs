@@ -54,7 +54,6 @@ impl AudioManager {
 
         // Spawn task to read from CPAL receiver and forward to voice input
         let task = tokio::spawn(async move {
-            info!("Audio recording thread started");
             while let Some(mut frame) = receiver.recv().await {
                 // Skip sending if muted (lock-free check)
                 if !is_muted.load(Ordering::Relaxed) {
@@ -84,6 +83,11 @@ impl AudioManager {
 
         info!("Audio recording started");
         Ok(())
+    }
+
+    pub fn test_input_device(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let config = self.app_config.load();
+        create_input_stream(config.audio.input_device.clone()).map(|_| {})
     }
 
     /// Stop recording: close stream and stop sending voice data
@@ -151,8 +155,6 @@ impl AudioManager {
     /// Initialize (or reinitialize) notification player with current output device sample rate
     /// Can be called multiple times to recreate the player when output device changes
     pub fn init_notification_player(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        info!("Initialising notification player");
-
         let config = self.app_config.load();
         let sample_rate = config.audio.output_device.sample_rate;
 

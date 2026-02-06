@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::str::FromStr;
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{Device, DeviceId, Devices, DevicesFiltered, SampleFormat, SampleRate, SupportedStreamConfigRange};
@@ -121,8 +121,8 @@ pub fn mono_to_multichannel_u16(mono_buffer: &[f32], output: &mut [u16], channel
     }
 }
 
-pub fn list_devices_by_id(devices: DevicesFiltered<Devices>) -> Result<HashMap<String, String>, Box<dyn std::error::Error>> {
-    let mut result = HashMap::new();
+pub fn list_devices_by_id(devices: DevicesFiltered<Devices>) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
+    let mut result = BTreeMap::new();
     for device in devices {
         let id = device.id()?.to_string();
         let name = device.description()?.name().to_string();

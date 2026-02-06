@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, SampleFormat, SampleRate, Stream, StreamConfig};
 use tokio::sync::mpsc;
@@ -6,8 +6,17 @@ use tracing::{error};
 use crate::audio::common::{find_best_stream_config, find_device_by_id, list_devices_by_id, stereo_to_mono};
 use crate::config::AudioDevice;
 
-pub fn list_input_devices() -> Result<HashMap<String, String>, Box<dyn std::error::Error>> {
+pub fn list_input_devices() -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
     list_devices_by_id(cpal::default_host().input_devices()?)
+}
+
+pub fn default_input_device_id() -> Result<String, Box<dyn std::error::Error>> {
+    let host = cpal::default_host();
+    if let Some(device) = host.default_input_device() {
+        Ok(device.id().expect("cannot fetch device id").to_string())
+    } else {
+        Err("Cannot find default input device".into())
+    }
 }
 
 pub fn find_best_input_stream_config(
