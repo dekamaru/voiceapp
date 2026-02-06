@@ -42,9 +42,9 @@ impl AudioManager {
 
     /// Start recording: create audio stream, pipeline, and forward frames
     pub fn start_recording(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        info!("Starting audio recording");
-
         let config = self.app_config.load();
+
+        info!("Starting audio recording, config {:?}", config.audio.input_device);
 
         // Create the input stream and get actual sample rate
         let (stream, mut receiver) = create_input_stream(config.audio.input_device.clone())?;
@@ -54,6 +54,7 @@ impl AudioManager {
 
         // Spawn task to read from CPAL receiver and forward to voice input
         let task = tokio::spawn(async move {
+            info!("Audio recording thread started");
             while let Some(mut frame) = receiver.recv().await {
                 // Skip sending if muted (lock-free check)
                 if !is_muted.load(Ordering::Relaxed) {
@@ -74,7 +75,7 @@ impl AudioManager {
                     }
                 }
             }
-            debug!("Audio receiver task ended");
+            info!("Audio recording thread stopped");
         });
 
         // Store the stream and tasks
@@ -102,9 +103,10 @@ impl AudioManager {
 
     /// Create an output stream for a specific user
     pub fn create_output_stream_for_user(&mut self, user_id: u64) -> Result<(), Box<dyn std::error::Error>> {
-        info!("Creating output stream for user {}", user_id);
-
         let config = self.app_config.load();
+
+        info!("Creating output stream for user {}, config {:?}", user_id, config.audio.output_device);
+
         let decoder = self.voice_client.get_or_create_voice_output(user_id, config.audio.output_device.sample_rate)?;
 
         // Wrap decoder in AudioSource trait adapter
@@ -118,10 +120,11 @@ impl AudioManager {
         ));
 
         let output_handle = create_output_stream(config.audio.output_device.clone(), audio_source)?;
-        info!("Created output stream for user {} at {} Hz", user_id, config.audio.output_device.sample_rate.clone());
 
         // Store the output handle
         self.output_streams.insert(user_id, output_handle);
+
+        info!("Created output stream for user {}", user_id);
 
         Ok(())
     }
@@ -140,19 +143,18 @@ impl AudioManager {
     }
 
     pub fn remove_all_output_streams(&mut self) {
-        info!("Removing all output streams");
-
         self.output_streams.clear();
         let _ = self.voice_client.remove_all_voice_outputs();
+        info!("Destroyed all output streams");
     }
 
     /// Initialize (or reinitialize) notification player with current output device sample rate
     /// Can be called multiple times to recreate the player when output device changes
     pub fn init_notification_player(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        info!("Initialising notification player");
+
         let config = self.app_config.load();
         let sample_rate = config.audio.output_device.sample_rate;
-
-        info!("Initializing notification player with sample rate {} Hz", sample_rate);
 
         // Create new notification player
         let notification_player = Arc::new(NotificationPlayer::new(sample_rate));
@@ -167,7 +169,7 @@ impl AudioManager {
         self.notification_player = Some(notification_player);
         self.notification_stream = Some(notification_stream);
 
-        info!("Notification player initialized successfully");
+        info!("Notification player initialized");
         Ok(())
     }
 
@@ -179,6 +181,8 @@ impl AudioManager {
             let notification_volume = config.audio.notification_volume as f32 / 100.0;
             let effective_volume = (master_volume * notification_volume * 100.0) as u8;
             player.play(sound_id, effective_volume);
+        } else {
+            error!("Trying to play notification {} while notification player is not initialized", sound_id);
         }
     }
 

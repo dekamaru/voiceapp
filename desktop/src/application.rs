@@ -133,7 +133,7 @@ impl Application {
         let config = config.load();
 
         let auto_login_task = if config.server.is_credentials_filled() {
-            info!("Credentials read from config, performing auto login");
+            info!("Found credentials in config, trying to perform auto-login");
 
             Task::done(
                 Message::ExecuteVoiceCommand(

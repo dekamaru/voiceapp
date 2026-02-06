@@ -1,5 +1,3 @@
-//#![windows_subsystem = "windows"] // Hide terminal window on Windows.
-
 use iced::theme::Palette;
 use iced::Theme::Dark;
 use iced::{Font, Theme};
@@ -49,11 +47,7 @@ fn main() -> iced::Result {
 }
 
 fn configure_logging() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::new("voiceapp_frontend=info,voiceapp_sdk=info")
-        )
-        .init();
+    tracing_subscriber::fmt().init();
 
     std::panic::set_hook(Box::new(|panic_info| {
         let payload = panic_info.payload();

@@ -46,8 +46,6 @@ impl InputOutputManager {
 
         self.input_pipeline = Some(pipeline);
 
-        info!("Voice input pipeline initialized with sample rate {}", input_sample_rate);
-
         Ok(new_tx)
     }
 
@@ -73,8 +71,6 @@ impl InputOutputManager {
         // Store decoder with its sample rate
         self.output_decoders.insert(user_id, (output_sample_rate, Arc::clone(&decoder)));
 
-        info!("Created voice decoder for user {} with sample rate {}", user_id, output_sample_rate);
-
         Ok(decoder)
     }
 
@@ -92,6 +88,7 @@ impl InputOutputManager {
         receive_rx: Receiver<Packet>,
         output_decoders: Arc<DashMap<u64, (u32, Arc<Decoder>)>>,
     ) {
+        info!("Incoming voice packets processor started");
         loop {
             match receive_rx.recv().await {
                 Ok(packet) => {
@@ -115,11 +112,13 @@ impl InputOutputManager {
                         }
                     }
                 }
-                Err(_) => {
-                    info!("Voice packet processor stopped (channel closed)");
+                Err(e) => {
+                    error!("Voice packet processor stopped due to error {}", e);
                     break;
                 }
             }
         }
+
+        info!("Incoming voice packets processor stopped");
     }
 }

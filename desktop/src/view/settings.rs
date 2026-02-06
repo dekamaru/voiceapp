@@ -307,7 +307,6 @@ impl SettingsPage {
     /// Stops the input stream
     fn stop_input_stream(&mut self) {
         self.input_stream = None;
-        tracing::info!("Input stream stopped");
     }
 
     fn settings_page(&self) -> iced::widget::Container<'_, Message> {
@@ -517,15 +516,8 @@ impl View for SettingsPage {
                     }
                     SettingsPageMessage::NotificationVolumeChanged(volume) => {
                         self.notification_volume = volume;
-                    }
-                    SettingsPageMessage::InputStreamCreated(result) => match result {
-                        Ok(()) => {
-                            tracing::info!("Input stream task completed");
-                        }
-                        Err(e) => {
-                            error!("Input stream task error: {}", e);
-                        }
                     },
+                    _ => {}
                 }
             },
             Message::KeyPressed(key) => {
