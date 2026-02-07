@@ -1,9 +1,8 @@
-//#![windows_subsystem = "windows"] // Hide terminal window on Windows.
-
 use iced::theme::Palette;
 use iced::Theme::Dark;
 use iced::{Font, Theme};
-use tracing_subscriber::{self, EnvFilter};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 mod application;
 mod audio;
@@ -49,10 +48,30 @@ fn main() -> iced::Result {
 }
 
 fn configure_logging() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::new("voiceapp_frontend=info,voiceapp_sdk=info")
-        )
+    let log_dir = dirs::config_dir()
+        .expect("Failed to determine OS config directory")
+        .join("voiceapp")
+        .join("logs");
+    std::fs::create_dir_all(&log_dir).expect("Failed to create logs directory");
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("Failed to get unix timestamp")
+        .as_secs();
+    let log_file = std::fs::File::create(log_dir.join(format!("{timestamp}.log")))
+        .expect("Failed to create log file");
+
+    let file_layer = tracing_subscriber::fmt::layer()
+        .with_writer(log_file)
+        .with_ansi(false);
+
+    let stdout_layer = tracing_subscriber::fmt::layer();
+
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::from_default_env()
+            .add_directive(tracing::Level::INFO.into()))
+        .with(stdout_layer)
+        .with(file_layer)
         .init();
 
     std::panic::set_hook(Box::new(|panic_info| {

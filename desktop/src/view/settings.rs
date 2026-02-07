@@ -12,13 +12,13 @@ use iced::widget::rule::FillMode;
 use iced::widget::slider::{Handle, HandleShape, Rail};
 use iced::widget::{button, column, container, mouse_area, progress_bar, row, rule, scrollable, slider, stack, text, Scrollable};
 use iced::{border, Alignment, Background, Border, Color, Element, Font, Length, Padding, Renderer, Task, Theme};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc};
 use arc_swap::ArcSwap;
 use iced::widget::scrollable::{Direction, Scrollbar, Scroller};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
-use tracing::error;
+use tracing::{error, info};
 use crate::config::AppConfig;
 use crate::view::view::View;
 
@@ -31,13 +31,13 @@ pub struct SettingsPage {
     selected_input_device_id: String,
     input_sensitivity: u8,
     input_volume: u8,
-    input_devices: HashMap<String, String>,
+    input_devices: BTreeMap<String, String>,
     input_stream: Option<Stream>,
     voice_level: f32,
 
     // Output
     selected_output_device_id: String,
-    output_devices: HashMap<String, String>,
+    output_devices: BTreeMap<String, String>,
     output_volume: u8,
     notification_volume: u8,
 }
@@ -55,8 +55,9 @@ pub enum SettingsPageMessage {
     RadioHoverEnter(String, usize),
     RadioHoverLeave(String, usize),
 
-    // Input stream control
-    InputStreamCreated(Result<(), String>),
+    InputStreamCreated,
+    InputRefreshDevicesRequested,
+    OutputRefreshDevicesRequested,
 }
 
 impl Into<Message> for SettingsPageMessage {
@@ -71,13 +72,13 @@ impl SettingsPage {
 
         let input_devices = list_input_devices().unwrap_or_else(|e| {
             error!("Failed to list input devices: {}", e);
-            HashMap::new()
+            BTreeMap::new()
         });
 
         // Get available output devices
         let output_devices = list_output_devices().unwrap_or_else(|e| {
             error!("Failed to list output devices: {}", e);
-            HashMap::new()
+            BTreeMap::new()
         });
 
         Self {
@@ -124,7 +125,7 @@ impl SettingsPage {
                         if let Err(ref e) = result {
                             error!("Stream rebroadcast error: {}", e);
                         }
-                        SettingsPageMessage::InputStreamCreated(result).into()
+                        SettingsPageMessage::InputStreamCreated.into()
                     },
                 );
 
@@ -146,13 +147,13 @@ impl SettingsPage {
 
     fn input_radio<'a, K, V>(
         &self,
-        values: &'a HashMap<K, V>,
+        values: &'a BTreeMap<K, V>,
         selected_value: K,
         group_name: &'a str,
         on_select: fn(&K) -> SettingsPageMessage,
     ) -> iced::widget::Column<'a, Message, Theme, Renderer>
     where
-        K: std::fmt::Display + 'a + std::cmp::PartialEq,
+        K: std::fmt::Display + 'a + std::cmp::PartialEq + std::cmp::Ord,
         V: std::fmt::Display + 'a + std::cmp::PartialEq,
     {
         // Define styling functions
@@ -307,7 +308,6 @@ impl SettingsPage {
     /// Stops the input stream
     fn stop_input_stream(&mut self) {
         self.input_stream = None;
-        tracing::info!("Input stream stopped");
     }
 
     fn settings_page(&self) -> iced::widget::Container<'_, Message> {
@@ -357,8 +357,11 @@ impl SettingsPage {
             |v| SettingsPageMessage::SelectInputDevice(v.clone()),
         );
 
+        let refresh_input_devices_button = Widgets::icon_button(Icons::arrows_clockwise_fill(None, 16))
+            .on_press(SettingsPageMessage::InputRefreshDevicesRequested.into());
+
         let input_device = column!(
-            text("Input device").font(bold).size(12),
+            row!(text("Input device").font(bold).size(12), refresh_input_devices_button).spacing(8).align_y(Alignment::Center),
             input_device_select
         )
         .spacing(12);
@@ -370,8 +373,11 @@ impl SettingsPage {
             |v| SettingsPageMessage::SelectOutputDevice(v.clone()),
         );
 
+        let refresh_output_devices_button = Widgets::icon_button(Icons::arrows_clockwise_fill(None, 16))
+            .on_press(SettingsPageMessage::OutputRefreshDevicesRequested.into());
+
         let output_device = column!(
-            text("Output device").font(bold).size(12),
+            row!(text("Output device").font(bold).size(12), refresh_output_devices_button).spacing(8).align_y(Alignment::Center),
             output_device_select
         )
             .spacing(12);
@@ -517,15 +523,26 @@ impl View for SettingsPage {
                     }
                     SettingsPageMessage::NotificationVolumeChanged(volume) => {
                         self.notification_volume = volume;
-                    }
-                    SettingsPageMessage::InputStreamCreated(result) => match result {
-                        Ok(()) => {
-                            tracing::info!("Input stream task completed");
-                        }
-                        Err(e) => {
-                            error!("Input stream task error: {}", e);
+                    },
+                    SettingsPageMessage::InputRefreshDevicesRequested => {
+                        match list_input_devices() {
+                            Ok(new_devices) => {
+                                self.input_devices = new_devices;
+                                info!("Input devices list refreshed");
+                            },
+                            Err(e) => { error!("Failed to list input devices: {}", e); }
                         }
                     },
+                    SettingsPageMessage::OutputRefreshDevicesRequested => {
+                        match list_output_devices() {
+                            Ok(new_devices) => {
+                                self.output_devices = new_devices;
+                                info!("Output devices list refreshed");
+                            },
+                            Err(e) => { error!("Failed to list output devices: {}", e); }
+                        }
+                    }
+                    _ => {}
                 }
             },
             Message::KeyPressed(key) => {

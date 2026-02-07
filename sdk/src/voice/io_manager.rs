@@ -78,6 +78,7 @@ impl InputOutputManager {
         receive_rx: Receiver<Packet>,
         output_decoders: Arc<DashMap<u64, Arc<Decoder>>>,
     ) {
+        info!("Incoming voice packets processor started");
         loop {
             match receive_rx.recv().await {
                 Ok(packet) => {
@@ -101,11 +102,13 @@ impl InputOutputManager {
                         }
                     }
                 }
-                Err(_) => {
-                    info!("Voice packet processor stopped (channel closed)");
+                Err(e) => {
+                    error!("Voice packet processor stopped due to error {}", e);
                     break;
                 }
             }
         }
+
+        info!("Incoming voice packets processor stopped");
     }
 }

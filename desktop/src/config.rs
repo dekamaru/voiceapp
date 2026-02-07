@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use cpal::traits::{DeviceTrait, HostTrait};
+use tracing::{info, warn};
 use crate::audio::{find_best_input_stream_config, find_best_output_stream_config};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -80,23 +81,26 @@ impl Default for AppConfig {
 
 impl AppConfig {
     fn config_path() -> PathBuf {
-        let exe_path = std::env::current_exe().expect("Failed to get executable path");
-        let exe_dir = exe_path.parent().expect("Failed to get executable directory");
-        exe_dir.join("config.toml")
+        let config_dir = dirs::config_dir()
+            .expect("Failed to determine OS config directory")
+            .join("voiceapp");
+        fs::create_dir_all(&config_dir).expect("Failed to create config directory");
+        config_dir.join("config.toml")
     }
 
     pub fn load() -> Result<Self, String> {
         let path = Self::config_path();
+        info!("Loading config from {}", path.display());
 
         if !path.exists() {
-            tracing::info!("Config file not found, creating default at {:?}", path);
+            info!("Config file not found, creating default at {:?}", path);
             return Self::create_default_and_save();
         }
 
         let contents = fs::read_to_string(&path).map_err(|e| format!("Failed to read config: {}", e))?;
 
         toml::from_str(&contents).or_else(|e| {
-            tracing::warn!("Config file cannot be parsed and will be recreated with defaults, error: {}", e);
+            warn!("Config file cannot be parsed and will be recreated with defaults, error: {}", e);
             Self::create_default_and_save()
         })
     }

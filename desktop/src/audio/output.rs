@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, SampleFormat, SampleRate, Stream, StreamConfig};
 use std::sync::Arc;
@@ -8,8 +8,17 @@ use crate::audio::common::{find_best_stream_config, find_device_by_id, list_devi
 use crate::audio::{mono_to_multichannel_f32, mono_to_multichannel_i16, mono_to_multichannel_u16};
 use crate::config::AudioDevice;
 
-pub fn list_output_devices() -> Result<HashMap<String, String>, Box<dyn std::error::Error>> {
+pub fn list_output_devices() -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
     list_devices_by_id(cpal::default_host().output_devices()?)
+}
+
+pub fn default_output_device_id() -> Result<String, Box<dyn std::error::Error>> {
+    let host = cpal::default_host();
+    if let Some(device) = host.default_output_device() {
+        Ok(device.id().expect("cannot fetch device id").to_string())
+    } else {
+        Err("Cannot find default output device".into())
+    }
 }
 
 pub fn find_best_output_stream_config(

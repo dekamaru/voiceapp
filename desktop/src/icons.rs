@@ -29,6 +29,10 @@ impl Icons {
         Self::icon_solid('\u{E058}', color, size)
     }
 
+    pub fn arrows_clockwise_fill<'a, Message>(color: Option<Color>, size: u16) -> Element<'a, Message> {
+        Self::icon_fill('\u{E094}', color, size)
+    }
+
     fn icon_fill<'a, Message>(
         codepoint: char,
         color: Option<Color>,

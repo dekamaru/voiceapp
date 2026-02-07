@@ -80,6 +80,8 @@ impl State for ConfigState {
                     }
                 };
 
+                info!("Selected best config for input device: {}, {:?}", device_id, best_config);
+
                 self.write_config(|config| {
                     config.audio.input_device.device_id = device_id.clone();
                     config.audio.input_device.sample_rate = best_config.0;
@@ -105,6 +107,8 @@ impl State for ConfigState {
                         return Task::none();
                     }
                 };
+
+                info!("Selected best config for output device: {}, {:?}", device_id, best_config);
 
                 self.write_config(|config| {
                     config.audio.output_device.device_id = device_id.clone();

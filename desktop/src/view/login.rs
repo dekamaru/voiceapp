@@ -149,26 +149,6 @@ impl LoginPage {
 }
 
 impl View for LoginPage {
-    fn on_open(&mut self) -> Task<Message> {
-        let config = self.config.load();
-
-        if config.server.is_credentials_filled() {
-            info!("Credentials read from config, performing auto login");
-
-            Task::done(
-                Message::ExecuteVoiceCommand(
-                    VoiceCommand::Connect {
-                        management_addr: format!("{}:9001", config.server.address),
-                        voice_addr: format!("{}:9002", config.server.address),
-                        username: config.server.username.clone(),
-                    }
-                )
-            )
-        } else {
-            Task::none()
-        }
-    }
-
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::LoginPage(msg) => {
