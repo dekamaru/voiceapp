@@ -12,7 +12,7 @@ use crate::voice::decoder::Decoder;
 pub(crate) struct InputOutputManager {
     send_tx: Sender<Vec<u8>>,
     input_pipeline: Option<InputPipeline>,
-    output_decoders: Arc<DashMap<u64, (u32, Arc<Decoder>)>>,
+    output_decoders: Arc<DashMap<u64, Arc<Decoder>>>,
 }
 
 impl InputOutputManager {
@@ -31,7 +31,7 @@ impl InputOutputManager {
 
     /// Get the voice input sender for external audio sources
     /// External sources can change, but they all write to the same stream
-    pub fn get_voice_input_sender(&mut self, input_sample_rate: u32) -> Result<Sender<Vec<f32>>, SdkError> {
+    pub fn get_voice_input_sender(&mut self) -> Result<Sender<Vec<f32>>, SdkError> {
         // Drop the old pipeline
         self.input_pipeline = None;
 
@@ -39,41 +39,27 @@ impl InputOutputManager {
         let (new_tx, new_rx) = unbounded();
 
         let pipeline = InputPipeline::new(
-            input_sample_rate,
             new_rx,
             self.send_tx.clone(),
         )?;
 
         self.input_pipeline = Some(pipeline);
 
-        info!("Voice input pipeline initialized with sample rate {}", input_sample_rate);
+        info!("Voice input pipeline initialized");
 
         Ok(new_tx)
     }
 
     /// Get or create a voice output decoder for a specific user
-    /// If decoder exists and sample rate matches, returns existing decoder
-    /// If sample rate changed, creates new decoder with new sample rate
-    pub fn get_or_create_voice_output(&mut self, user_id: u64, output_sample_rate: u32) -> Result<Arc<Decoder>, SdkError> {
-        // Check if decoder exists for this user
+    pub fn get_or_create_voice_output(&mut self, user_id: u64) -> Result<Arc<Decoder>, SdkError> {
         if let Some(entry) = self.output_decoders.get(&user_id) {
-            let (current_sample_rate, decoder) = entry.value();
-            // If sample rate matches, return existing decoder
-            if *current_sample_rate == output_sample_rate {
-                return Ok(Arc::clone(decoder));
-            }
-
-            // Sample rate changed, will create new decoder below
-            info!("Sample rate changed for user {}: {} -> {}", user_id, current_sample_rate, output_sample_rate);
+            return Ok(Arc::clone(entry.value()));
         }
 
-        // Create new decoder with the specified sample rate
-        let decoder = Arc::new(Decoder::new(output_sample_rate)?);
+        let decoder = Arc::new(Decoder::new()?);
+        self.output_decoders.insert(user_id, Arc::clone(&decoder));
 
-        // Store decoder with its sample rate
-        self.output_decoders.insert(user_id, (output_sample_rate, Arc::clone(&decoder)));
-
-        info!("Created voice decoder for user {} with sample rate {}", user_id, output_sample_rate);
+        info!("Created voice decoder for user {}", user_id);
 
         Ok(decoder)
     }
@@ -90,7 +76,7 @@ impl InputOutputManager {
     /// Runs until receive_tx is closed
     async fn process_incoming_packets(
         receive_rx: Receiver<Packet>,
-        output_decoders: Arc<DashMap<u64, (u32, Arc<Decoder>)>>,
+        output_decoders: Arc<DashMap<u64, Arc<Decoder>>>,
     ) {
         loop {
             match receive_rx.recv().await {
@@ -107,7 +93,7 @@ impl InputOutputManager {
 
                         // Look up decoder for this user
                         if let Some(entry) = output_decoders.get(&user_id) {
-                            let (_, decoder) = entry.value();
+                            let decoder = entry.value();
                             // Insert packet into the decoder's NetEQ buffer
                             if let Err(e) = decoder.consume_voice_data(voice_data) {
                                 error!("Failed to insert packet for user {}: {}", user_id, e);

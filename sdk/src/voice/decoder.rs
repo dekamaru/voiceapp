@@ -1,7 +1,7 @@
 use neteq::{AudioPacket, NetEq, NetEqConfig, RtpHeader};
 use std::sync::Mutex;
 use crate::error::SdkError;
-use crate::voice::opus_consts::{OPUS_CHANNELS, OPUS_DECODER_PACKET_ID, OPUS_FRAME_SIZE, OPUS_SAMPLE_RATE, OPUS_FRAME_LENGTH_MS};
+use crate::voice::opus_consts::{OPUS_CHANNELS, OPUS_DECODER_PACKET_ID, OPUS_SAMPLE_RATE, OPUS_FRAME_LENGTH_MS};
 pub(crate) use crate::voice::models::VoiceData;
 use crate::voice::neteq::opus_resampling_decoder::OpusResamplingDecoder;
 
@@ -11,8 +11,8 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// Create a new voice decoder with the specified target sample rate
-    pub fn new(target_sample_rate: u32) -> Result<Self, SdkError> {
+    /// Create a new voice decoder
+    pub fn new() -> Result<Self, SdkError> {
         let neteq_config = NetEqConfig {
             sample_rate: OPUS_SAMPLE_RATE,
             channels: OPUS_CHANNELS,
@@ -24,9 +24,7 @@ impl Decoder {
 
         let decoder = OpusResamplingDecoder::new(
             OPUS_SAMPLE_RATE,
-            target_sample_rate,
             OPUS_CHANNELS,
-            OPUS_FRAME_SIZE
         ).map_err(|e| SdkError::DecoderError(e.to_string()))?;
 
         neteq.register_decoder(OPUS_DECODER_PACKET_ID, Box::new(decoder));
