@@ -1,69 +1,96 @@
-use neteq::{AudioPacket, NetEq, NetEqConfig, RtpHeader};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
+use opus::Channels;
 use crate::error::SdkError;
-use crate::voice::opus_consts::{OPUS_CHANNELS, OPUS_DECODER_PACKET_ID, OPUS_SAMPLE_RATE, OPUS_FRAME_LENGTH_MS};
+use crate::voice::opus_consts::{OPUS_FRAME_SIZE, OPUS_SAMPLE_RATE};
 pub(crate) use crate::voice::models::VoiceData;
-use crate::voice::neteq::opus_resampling_decoder::OpusResamplingDecoder;
+
+const BUFFER_START_THRESHOLD: usize = 2;
+const BUFFER_MAX_PACKETS: usize = 50;
+
+struct DecoderInner {
+    opus_decoder: opus::Decoder,
+    jitter_buffer: BTreeMap<u32, Vec<u8>>,
+    next_sequence: Option<u32>,
+    buffering: bool,
+}
+
+/// SAFETY: `opus::Decoder` contains raw pointers that are not `Send` by default,
+/// but the underlying libopus state is only accessed through our `Mutex`, ensuring
+/// single-threaded access at any given time.
+unsafe impl Send for DecoderInner {}
 
 /// Opus audio decoder with jitter buffer
 pub struct Decoder {
-    neteq: Mutex<NetEq>,
+    inner: Mutex<DecoderInner>,
 }
 
 impl Decoder {
     /// Create a new voice decoder
     pub fn new() -> Result<Self, SdkError> {
-        let neteq_config = NetEqConfig {
-            sample_rate: OPUS_SAMPLE_RATE,
-            channels: OPUS_CHANNELS,
-            ..Default::default()
-        };
-
-        let mut neteq = NetEq::new(neteq_config)
+        let opus_decoder = opus::Decoder::new(OPUS_SAMPLE_RATE, Channels::Mono)
             .map_err(|e| SdkError::DecoderError(e.to_string()))?;
 
-        let decoder = OpusResamplingDecoder::new(
-            OPUS_SAMPLE_RATE,
-            OPUS_CHANNELS,
-        ).map_err(|e| SdkError::DecoderError(e.to_string()))?;
-
-        neteq.register_decoder(OPUS_DECODER_PACKET_ID, Box::new(decoder));
-
-        Ok(Decoder { neteq: Mutex::new(neteq) })
+        Ok(Decoder {
+            inner: Mutex::new(DecoderInner {
+                opus_decoder,
+                jitter_buffer: BTreeMap::new(),
+                next_sequence: None,
+                buffering: true,
+            }),
+        })
     }
 
     pub(crate) fn consume_voice_data(&self, packet: VoiceData) -> Result<(), SdkError> {
-        let mut neteq = self.neteq.lock().map_err(|_| SdkError::LockError)?;
+        let mut inner = self.inner.lock().map_err(|_| SdkError::LockError)?;
 
-        neteq
-            .insert_packet(self.create_neteq_packet(packet))
-            .map_err(|e| SdkError::DecoderError(e.to_string()))
+        // Drop packets that arrived too late
+        if let Some(next_seq) = inner.next_sequence {
+            if packet.sequence < next_seq {
+                return Ok(());
+            }
+        }
+
+        inner.jitter_buffer.insert(packet.sequence, packet.opus_frame);
+
+        // Cap buffer size by removing oldest packets
+        while inner.jitter_buffer.len() > BUFFER_MAX_PACKETS {
+            inner.jitter_buffer.pop_first();
+        }
+
+        Ok(())
     }
 
     pub fn get_decoded_audio(&self) -> Result<Vec<f32>, SdkError> {
-        let mut neteq = self.neteq.lock().map_err(|_| SdkError::LockError)?;
+        let mut inner = self.inner.lock().map_err(|_| SdkError::LockError)?;
+        let silence = || vec![0.0f32; OPUS_FRAME_SIZE as usize];
 
-        neteq
-            .get_audio()
-            .map(|frame| frame.samples)
-            .map_err(|e| SdkError::DecoderError(e.to_string()))
-    }
+        if inner.buffering {
+            if inner.jitter_buffer.len() < BUFFER_START_THRESHOLD {
+                return Ok(silence());
+            }
+            // Start playback from the earliest packet
+            inner.next_sequence = inner.jitter_buffer.keys().next().copied();
+            inner.buffering = false;
+        }
 
-    fn create_neteq_packet(&self, packet: VoiceData) -> AudioPacket {
-        let decoder_header = RtpHeader::new(
-            packet.sequence as u16,
-            packet.timestamp,
-            0,
-            OPUS_DECODER_PACKET_ID,
-            false,
-        );
+        let seq = match inner.next_sequence {
+            Some(s) => s,
+            None => return Ok(silence()),
+        };
 
-        AudioPacket::new(
-            decoder_header,
-            packet.opus_frame,
-            OPUS_SAMPLE_RATE,
-            OPUS_CHANNELS,
-            OPUS_FRAME_LENGTH_MS,
-        )
+        let output = if let Some(opus_frame) = inner.jitter_buffer.remove(&seq) {
+            let mut pcm = vec![0.0f32; OPUS_FRAME_SIZE as usize];
+            inner.opus_decoder
+                .decode_float(&opus_frame, &mut pcm, false)
+                .map_err(|e| SdkError::DecoderError(e.to_string()))?;
+            pcm
+        } else {
+            // Packet missing — output silence
+            silence()
+        };
+
+        inner.next_sequence = Some(seq + 1);
+        Ok(output)
     }
 }
