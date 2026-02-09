@@ -13,8 +13,6 @@ pub enum SdkError {
     EncoderError(String),
     #[error("decoder error: {0}")]
     DecoderError(String),
-    #[error("resampler error: {0}")]
-    ResamplerError(String),
     #[error("lock error")]
     LockError,
     #[error("channel closed")]

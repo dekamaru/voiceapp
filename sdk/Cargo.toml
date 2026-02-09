@@ -19,8 +19,6 @@ voiceapp-protocol = { path = "../protocol" }
 tokio = { version = "1", features = ["rt", "net", "sync", "macros"] }
 tracing = "0.1"
 opus = "0.3"
-neteq = "0.8"
 async-channel = "2.5"
-rubato = "0.16"
 dashmap = "6.1"
 thiserror = "2"

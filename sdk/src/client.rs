@@ -48,9 +48,9 @@ impl Client {
     }
 
     /// Returns stream which should be used for raw input samples sending
-    pub fn get_voice_input_sender(&self, input_sample_rate: u32) -> Result<Sender<Vec<f32>>, SdkError> {
+    pub fn get_voice_input_sender(&self) -> Result<Sender<Vec<f32>>, SdkError> {
         let mut manager = self.voice_io_manager.lock().map_err(|_| SdkError::LockError)?;
-        let sender = manager.get_voice_input_sender(input_sample_rate)?;
+        let sender = manager.get_voice_input_sender()?;
         Ok(sender)
     }
 
@@ -58,9 +58,9 @@ impl Client {
     ///
     /// # Note
     /// This method blocks. Avoid calling from async contexts.
-    pub fn get_or_create_voice_output(&self, user_id: u64, sample_rate: u32) -> Result<Arc<Decoder>, SdkError> {
+    pub fn get_or_create_voice_output(&self, user_id: u64) -> Result<Arc<Decoder>, SdkError> {
         let mut manager = self.voice_io_manager.lock().map_err(|_| SdkError::LockError)?;
-        let decoder = manager.get_or_create_voice_output(user_id, sample_rate)?;
+        let decoder = manager.get_or_create_voice_output(user_id)?;
         Ok(decoder)
     }
 

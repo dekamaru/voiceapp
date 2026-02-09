@@ -48,7 +48,7 @@ impl AudioManager {
 
         // Create the input stream and get actual sample rate
         let (stream, mut receiver) = create_input_stream(config.audio.input_device.clone())?;
-        let voice_input_tx = self.voice_client.get_voice_input_sender(config.audio.input_device.sample_rate)?;
+        let voice_input_tx = self.voice_client.get_voice_input_sender()?;
         let is_muted = Arc::clone(&self.is_input_muted);
         let app_config = Arc::clone(&self.app_config);
 
@@ -111,7 +111,7 @@ impl AudioManager {
 
         info!("Creating output stream for user {}, config {:?}", user_id, config.audio.output_device);
 
-        let decoder = self.voice_client.get_or_create_voice_output(user_id, config.audio.output_device.sample_rate)?;
+        let decoder = self.voice_client.get_or_create_voice_output(user_id)?;
 
         // Wrap decoder in AudioSource trait adapter
         let decoder_source = Arc::new(VoiceDecoderSource::new(decoder));

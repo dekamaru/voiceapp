@@ -150,7 +150,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     client.join_channel().await?;
     info!("Connected!");
 
-    let voice_input_tx = client.get_voice_input_sender(48000)?;
+    let voice_input_tx = client.get_voice_input_sender()?;
 
     // Stream the WAV file in 20ms frames (960 samples at 48kHz)
     info!("Starting audio stream...");
