@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicU8;
+use std::sync::Arc;
 use async_channel::{Receiver, Sender};
 use tracing::{error, info};
 use voiceapp_protocol::Packet;
@@ -13,8 +15,13 @@ impl InputPipeline {
     pub fn new(
         voice_input_rx: Receiver<Vec<f32>>,
         udp_send_tx: Sender<Vec<u8>>,
+        loss_percent_source: Option<Arc<AtomicU8>>,
     ) -> Result<Self, SdkError> {
-        let encoder = Encoder::new()?;
+        let mut encoder = Encoder::new()?;
+
+        if let Some(source) = loss_percent_source {
+            encoder.set_loss_percent_source(source);
+        }
 
         // Spawn the pipeline processing task
         tokio::spawn(Self::pipeline_task(encoder, voice_input_rx, udp_send_tx));

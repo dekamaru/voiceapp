@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use async_channel::{unbounded, Receiver, Sender};
 use dashmap::DashMap;
@@ -13,19 +14,28 @@ pub(crate) struct InputOutputManager {
     send_tx: Sender<Vec<u8>>,
     input_pipeline: Option<InputPipeline>,
     output_decoders: Arc<DashMap<u64, Arc<Decoder>>>,
+    aggregated_loss: Arc<AtomicU8>,
 }
 
 impl InputOutputManager {
     pub fn new(send_tx: Sender<Vec<u8>>, receive_tx: Receiver<Packet>) -> Self {
         let output_decoders = Arc::new(DashMap::new());
+        let aggregated_loss = Arc::new(AtomicU8::new(0));
 
         // Spawn async task to process incoming voice packets
         tokio::spawn(Self::process_incoming_packets(receive_tx, Arc::clone(&output_decoders)));
 
+        // Spawn background task to aggregate loss from all decoders
+        tokio::spawn(Self::aggregate_loss_task(
+            Arc::clone(&output_decoders),
+            Arc::clone(&aggregated_loss),
+        ));
+
         InputOutputManager {
             send_tx,
             input_pipeline: None,
-            output_decoders
+            output_decoders,
+            aggregated_loss,
         }
     }
 
@@ -41,6 +51,7 @@ impl InputOutputManager {
         let pipeline = InputPipeline::new(
             new_rx,
             self.send_tx.clone(),
+            Some(Arc::clone(&self.aggregated_loss)),
         )?;
 
         self.input_pipeline = Some(pipeline);
@@ -72,6 +83,24 @@ impl InputOutputManager {
         self.output_decoders.clear();
     }
 
+    /// Background task that aggregates loss percentages from all decoders
+    async fn aggregate_loss_task(
+        decoders: Arc<DashMap<u64, Arc<Decoder>>>,
+        aggregated_loss: Arc<AtomicU8>,
+    ) {
+        let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+
+            let max_loss = decoders.iter().fold(0u8, |max, entry| {
+                let loss = entry.value().loss_percent_handle().load(Ordering::Relaxed);
+                max.max(loss)
+            });
+
+            aggregated_loss.store(max_loss, Ordering::Relaxed);
+        }
+    }
+
     /// Background task that processes incoming voice packets
     /// Runs until receive_tx is closed
     async fn process_incoming_packets(
@@ -95,7 +124,7 @@ impl InputOutputManager {
                         // Look up decoder for this user
                         if let Some(entry) = output_decoders.get(&user_id) {
                             let decoder = entry.value();
-                            // Insert packet into the decoder's NetEQ buffer
+                            // Insert packet into the decoder's jitter buffer
                             if let Err(e) = decoder.consume_voice_data(voice_data) {
                                 error!("Failed to insert packet for user {}: {}", user_id, e);
                             }

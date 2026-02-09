@@ -1,6 +1,8 @@
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 use opus::{Bitrate, Channels};
 use crate::error::SdkError;
-use crate::voice::opus_consts::{OPUS_ENCODING_BITRATE, OPUS_FRAME_SIZE, OPUS_SAMPLE_RATE};
+use crate::voice::opus_consts::{OPUS_ENCODING_BITRATE, OPUS_FRAME_SIZE, OPUS_SAMPLE_RATE, LOSS_REPORT_INTERVAL};
 use crate::voice::models::VoiceData;
 
 /// Manages Opus encoding of voice packets
@@ -8,6 +10,9 @@ pub(crate) struct Encoder {
     encoder: opus::Encoder,
     sequence: u32,
     timestamp: u32,
+    loss_percent_source: Option<Arc<AtomicU8>>,
+    last_applied_loss: u8,
+    frames_since_loss_update: u32,
 }
 
 impl Encoder {
@@ -19,11 +24,27 @@ impl Encoder {
             .set_bitrate(Bitrate::Bits(OPUS_ENCODING_BITRATE))
             .map_err(|e| SdkError::EncoderError(e.to_string()))?;
 
+        encoder
+            .set_inband_fec(true)
+            .map_err(|e| SdkError::EncoderError(e.to_string()))?;
+
+        encoder
+            .set_packet_loss_perc(0)
+            .map_err(|e| SdkError::EncoderError(e.to_string()))?;
+
         Ok(Encoder {
             encoder,
             sequence: 0,
             timestamp: 0,
+            loss_percent_source: None,
+            last_applied_loss: 0,
+            frames_since_loss_update: 0,
         })
+    }
+
+    /// Set the source for loss percentage feedback from the decoder side
+    pub fn set_loss_percent_source(&mut self, source: Arc<AtomicU8>) {
+        self.loss_percent_source = Some(source);
     }
 
     /// Encode audio samples to Opus format
@@ -32,6 +53,19 @@ impl Encoder {
             return Err(SdkError::InvalidInput(
                 format!("samples ({}) exceed frame size ({})", samples.len(), OPUS_FRAME_SIZE)
             ));
+        }
+
+        // Periodically update encoder's packet loss percentage from decoder feedback
+        self.frames_since_loss_update += 1;
+        if self.frames_since_loss_update >= LOSS_REPORT_INTERVAL {
+            self.frames_since_loss_update = 0;
+            if let Some(ref source) = self.loss_percent_source {
+                let loss = source.load(Ordering::Relaxed);
+                if loss != self.last_applied_loss {
+                    self.last_applied_loss = loss;
+                    let _ = self.encoder.set_packet_loss_perc(loss as i32);
+                }
+            }
         }
 
         // Pad with zeros to reach frame size
